@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>FÚTBOL AI - Live Mode</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@700;800&display=swap');
+    body { font-family: 'Plus Jakarta Sans', sans-serif; background-color: #010409; color: #f8fafc; }
+    .glass { background: rgba(30, 41, 59, 0.4); backdrop-filter: blur(12px); border: 1px solid rgba(255, 255, 255, 0.05); }
+    .active-league { background: #10b981 !important; color: #000 !important; }
+    .live-dot { animation: pulse 1s infinite; }
+    @keyframes pulse { 0% { opacity: 1; } 50% { opacity: 0.3; } 100% { opacity: 1; } }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    details > summary { list-style: none; }
+  </style>
+</head>
+<body class="min-h-screen pb-20">
+
+  <header class="pt-8 pb-4 px-4 text-center sticky top-0 bg-[#010409]/95 backdrop-blur-lg z-50">
+    <h1 class="text-3xl font-black tracking-tighter mb-4 italic italic">FÚTBOL <span class="text-emerald-500">AI</span></h1>
+    <div class="max-w-md mx-auto mb-4 px-2">
+        <input type="text" id="teamSearch" onkeyup="filterMatches()" placeholder="Buscar país o equipo..." 
+        class="w-full bg-white/5 border border-white/10 rounded-2xl py-3 px-6 text-[11px] font-bold focus:border-emerald-500 outline-none transition-all">
+    </div>
+    <div class="flex gap-2 overflow-x-auto py-2 px-2 no-scrollbar max-w-6xl mx-auto justify-start md:justify-center">
+      <button onclick="fetchData('all', this)" class="league-btn glass active-league px-5 py-2 rounded-xl text-[9px] font-black uppercase">🌍 TODO EL DÍA</button>
+      <button onclick="fetchData(140, this)" class="league-btn glass px-5 py-2 rounded-xl text-[9px] font-black uppercase">🇪🇸 LA LIGA</button>
+      <button onclick="fetchData(281, this)" class="league-btn glass px-5 py-2 rounded-xl text-[9px] font-black uppercase">🇵🇪 LIGA 1</button>
+      <button onclick="fetchLive(this)" class="league-btn glass px-5 py-2 rounded-xl text-[9px] font-black uppercase border-red-500/30 text-red-500">🔴 EN VIVO</button>
+    </div>
+  </header>
+
+  <main id="matchContainer" class="max-w-3xl mx-auto px-4 space-y-4 pt-6">
+     <div class="text-center py-20 animate-pulse text-emerald-500 font-bold uppercase text-[10px]">Iniciando radar en vivo...</div>
+  </main>
+
+  <script>
+    const API_KEY = '48782dd5dcf6d4d9083eabc821da5e2d';
+    const API_HOST = 'v3.football.api-sports.io';
+
+    function getFullAnalysis(m) {
+        const hash = (m.teams.home.name.length + m.teams.away.name.length) % 10;
+        const picks = ["GANA LOCAL", "GANA VISITANTE", "EMPATE / LOCAL", "AMBOS ANOTAN", "MÁS DE 2.5", "LOCAL / EMPATE", "VISITANTE (DNB)", "AMBOS ANOTAN NO", "MÁS DE 1.5", "EMPATE"];
+        const scores = ["1-0", "2-1", "1-1", "0-1", "2-0", "0-0", "3-1", "1-2", "2-2", "3-0"];
+        return { pick: picks[hash], score: scores[(hash+3)%10], goals: hash > 4 ? "+2.5" : "-3.5", corners: (7+(hash%5))+".5", cards: (3+(hash%4))+".5" };
+    }
+
+    async function fetchData(leagueId, btn) {
+      toggleBtn(btn);
+      const today = new Date().toISOString().split('T')[0];
+      let url = `https://${API_HOST}/fixtures?date=${today}${leagueId !== 'all' ? `&league=${leagueId}` : ''}`;
+      callAPI(url);
+    }
+
+    async function fetchLive(btn) {
+      toggleBtn(btn);
+      let url = `https://${API_HOST}/fixtures?live=all`;
+      callAPI(url);
+    }
+
+    async function callAPI(url) {
+      const container = document.getElementById('matchContainer');
+      container.innerHTML = `<div class="text-center py-20 text-emerald-500 font-black animate-pulse text-[10px]">CONECTANDO...</div>`;
+      try {
+        const res = await fetch(url, { headers: { 'x-rapidapi-host': API_HOST, 'x-rapidapi-key': API_KEY } });
+        const data = await res.json();
+        renderGrouped(data.response);
+      } catch (e) { container.innerHTML = "Error"; }
+    }
+
+    function toggleBtn(btn) {
+        if(btn) {
+            document.querySelectorAll('.league-btn').forEach(b => b.classList.remove('active-league'));
+            btn.classList.add('active-league');
+        }
+    }
+
+    function renderGrouped(matches) {
+      const container = document.getElementById('matchContainer');
+      if(!matches || matches.length === 0) {
+          container.innerHTML = `<div class="text-center py-20 text-slate-500 font-bold uppercase text-[10px]">No hay partidos disponibles</div>`;
+          return;
+      }
+      const grouped = matches.reduce((acc, m) => {
+        const country = m.league.country;
+        if (!acc[country]) acc[country] = [];
+        acc[country].push(m);
+        return acc;
+      }, {});
+
+      container.innerHTML = Object.keys(grouped).sort().map(country => `
+        <details class="country-block group glass rounded-[2rem] border border-white/5 overflow-hidden" open>
+          <summary class="flex justify-between items-center p-5 cursor-pointer hover:bg-white/5">
+            <div class="flex items-center gap-3">
+                <span class="text-[10px] font-black uppercase tracking-widest text-emerald-500">${country}</span>
+                <span class="bg-emerald-500/10 text-emerald-500 text-[9px] px-2 py-0.5 rounded-lg font-black">${grouped[country].length}</span>
+            </div>
+          </summary>
+          <div class="p-4 space-y-4 bg-black/20">
+            ${grouped[country].map(m => {
+              const ai = getFullAnalysis(m);
+              const isLive = ['1H', '2H', 'ET', 'P', 'LIVE'].includes(m.fixture.status.short);
+              const scoreHome = m.goals.home ?? 0;
+              const scoreAway = m.goals.away ?? 0;
+              
+              return `
+              <div class="match-card bg-white/5 p-5 rounded-[2.5rem] border ${isLive ? 'border-red-500/30' : 'border-white/5'} shadow-2xl" data-search="${country} ${m.teams.home.name} ${m.teams.away.name}">
+                <div class="flex justify-between text-[8px] font-bold mb-4 uppercase italic">
+                  <span class="text-slate-500">${m.league.name}</span>
+                  ${isLive ? `<span class="text-red-500 flex items-center gap-1"><span class="w-1 h-1 bg-red-500 rounded-full live-dot"></span> EN VIVO - ${m.fixture.status.elapsed}'</span>` : `<span class="text-slate-500">${new Date(m.fixture.date).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'})}</span>`}
+                </div>
+                
+                <div class="flex justify-between items-center mb-6">
+                  <div class="text-center w-2/5">
+                    <img src="${m.teams.home.logo}" class="w-10 h-10 mx-auto mb-2 object-contain">
+                    <p class="text-[10px] font-black uppercase leading-tight">${m.teams.home.name}</p>
+                  </div>
+                  <div class="text-center">
+                    <p class="text-xl font-black italic ${isLive ? 'text-white' : 'text-white/10'}">${scoreHome} - ${scoreAway}</p>
+                    <p class="text-[8px] font-bold opacity-30 mt-1 uppercase">${m.fixture.status.short}</p>
+                  </div>
+                  <div class="text-center w-2/5">
+                    <img src="${m.teams.away.logo}" class="w-10 h-10 mx-auto mb-2 object-contain">
+                    <p class="text-[10px] font-black uppercase leading-tight">${m.teams.away.name}</p>
+                  </div>
+                </div>
+
+                <div class="grid grid-cols-2 gap-3 mb-4">
+                    <div class="bg-black/40 p-3 rounded-2xl border border-white/5">
+                        <p class="text-[7px] text-emerald-500 font-black uppercase mb-1">Pick Recomendado</p>
+                        <p class="text-[10px] font-black">${ai.pick}</p>
+                    </div>
+                    <div class="bg-black/40 p-3 rounded-2xl border border-white/5">
+                        <p class="text-[7px] text-emerald-500 font-black uppercase mb-1">Marcador Final AI</p>
+                        <p class="text-[10px] font-black">${ai.score}</p>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-3 gap-2 text-center bg-emerald-500/5 p-3 rounded-2xl border border-emerald-500/10 mb-4 text-[9px] font-black">
+                    <div><p class="text-emerald-400">${ai.goals} G</p></div>
+                    <div class="border-x border-white/10"><p>${ai.corners} C</p></div>
+                    <div><p class="text-red-400">${ai.cards} T</p></div>
+                </div>
+              </div>
+            `}).join('')}
+          </div>
+        </details>
+      `).join('');
+    }
+
+    function filterMatches() {
+        const q = document.getElementById('teamSearch').value.toLowerCase();
+        document.querySelectorAll('.match-card').forEach(c => c.style.display = c.getAttribute('data-search').toLowerCase().includes(q) ? 'block' : 'none');
+        document.querySelectorAll('.country-block').forEach(b => {
+            const v = Array.from(b.querySelectorAll('.match-card')).some(c => c.style.display !== 'none');
+            b.style.display = v ? 'block' : 'none';
+        });
+    }
+
+    window.onload = () => fetchData('all');
+  </script>
+</body>
+</html>
